@@ -1,132 +1,66 @@
+## Foundry
 
-YieldPilot (formerly IdleLiquidityHook)
+**Foundry is a blazing fast, portable and modular toolkit for Ethereum application development written in Rust.**
 
-Maximizing LP capital efficiency in Uniswap v4 by automatically deploying idle liquidity into yield strategies.
+Foundry consists of:
 
-🚨 Problem
+- **Forge**: Ethereum testing framework (like Truffle, Hardhat and DappTools).
+- **Cast**: Swiss army knife for interacting with EVM smart contracts, sending transactions and getting chain data.
+- **Anvil**: Local Ethereum node, akin to Ganache, Hardhat Network.
+- **Chisel**: Fast, utilitarian, and verbose solidity REPL.
 
-In traditional AMMs:
+## Documentation
 
-Liquidity providers (LPs) only earn swap fees
+https://book.getfoundry.sh/
 
-Idle liquidity earns no yield during low trading volume
+## Usage
 
-Result: Inefficient capital usage and lost yield opportunities.
+### Build
 
-💡 Solution
+```shell
+$ forge build
+```
 
-YieldPilot introduces a Uniswap v4 Hook that:
+### Test
 
-Detects idle liquidity
+```shell
+$ forge test
+```
 
-Deploys idle funds into a yield strategy (e.g., Aave, ERC4626 Vaults)
+### Format
 
-Returns liquidity instantly when trading resumes
+```shell
+$ forge fmt
+```
 
-LP Benefits:
+### Gas Snapshots
 
-Earn swap fees when active
+```shell
+$ forge snapshot
+```
 
-Earn yield when idle
+### Anvil
 
-DeFi Benefits:
+```shell
+$ anvil
+```
 
-Improved capital efficiency
+### Deploy
 
-More productive liquidity
+```shell
+$ forge script script/Counter.s.sol:CounterScript --rpc-url <your_rpc_url> --private-key <your_private_key>
+```
 
-⚙️ How It Works
+### Cast
 
-Hook Lifecycle
+```shell
+$ cast <subcommand>
+```
 
-LP Adds Liquidity
-        │
-        ▼
-Uniswap v4 Pool
-        │
-        ▼
-YieldPilot Hook
-        ├── If swaps happening → do nothing
-        └── If idle liquidity detected → StrategyManager → Yield Protocol
+### Help
 
-Example Flow:
-
-LP deposits liquidity
-
-Trading volume drops
-
-Hook detects idle liquidity
-
-Funds temporarily deployed to yield strategy
-
-Swaps resume → liquidity returns to pool
-
-🧩 Architecture
-User (LP)
-   │
-   ▼
-Uniswap v4 Pool
-   │
-   ▼
-YieldPilot Hook
-   │
-   ▼
-StrategyManager
-   │
-   ▼
-External Yield Protocol (Aave / ERC4626)
-✨ Key Features
-
-Automatic idle liquidity detection
-
-Yield strategy integration
-
-Modular strategy manager for multiple protocols
-
-Improves LP capital efficiency
-
-Built on Uniswap v4 Hooks architecture
-
-📁 Project Structure
-idleLiquidity-hook/
-├── contracts/
-│   ├── IdleLiquidityHook.sol
-│   └── StrategyManager.sol
-├── scripts/
-│   └── deploy.js
-├── test/
-│   └── IdleLiquidityHook.test.js
-├── hardhat.config.js
-├── package.json
-└── README.md
-⚡ Installation
-git clone https://github.com/IsholaAtotimati/uniswapv4-hook.git
-cd uniswapv4-hook
-npm install
-npx hardhat compile
-npx hardhat test
-🔗 Partner Integrations
-
-Aave: Idle liquidity earns yield while positions are out of range
-
-ERC4626 Vaults: Supports generic vault-based yield strategies
-
-Chainlink Price Feeds: Verifies asset pricing to prevent oracle manipulation
-
-🔮 Future Improvements
-
-Multi-strategy routing
-
-Risk-adjusted yield allocation
-
-DAO-governed strategies
-
-Cross-chain liquidity optimization
-
-👨‍💻 Author
-
-Zakariyah Lukman
-
-📜 License
-
-MIT
+```shell
+$ forge --help
+$ anvil --help
+$ cast --help
+```

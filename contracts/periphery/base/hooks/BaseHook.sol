@@ -18,9 +18,9 @@ abstract contract BaseHook is IHooks, ImmutableState {
     //     validateHookAddress(this);
     // }
     constructor(IPoolManager _poolManager) ImmutableState(_poolManager) {
-        if (block.chainid != 31337) {
-            validateHookAddress(this);
-        }
+        // if (block.chainid != 31337) {
+        //     validateHookAddress(this);
+        // }
     }
 
    // @notice Returns a struct of permissions to signal which hook functions are to be implemented

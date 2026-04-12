@@ -14,6 +14,7 @@ const config = {
         runs: 200,
       },
       viaIR: false,
+      evmVersion: "cancun",
     },
   },
 
@@ -24,6 +25,12 @@ const config = {
         ? [process.env.DEPLOYER_PRIVATE_KEY]
         : [],
     },
+    hardhat: {
+    blockGasLimit: 30_000_000, // 🚨 VERY IMPORTANT
+  },
+  localhost: {
+  url: "http://127.0.0.1:8546",
+},
      unichainTest: {
       url: process.env.UNICHAIN_RPC_URL || "",
       chainId:  1301,          // replace with the correct chainId
@@ -83,4 +90,9 @@ task("full-test", "Runs all unit, fuzz, integration tests and gas reports")
     await hre.run("test");
   });
 
+config.etherscan = {
+  apiKey: {
+    sepolia: process.env.ETHERSCAN_API_KEY || ""
+  }
+};
 module.exports = config;

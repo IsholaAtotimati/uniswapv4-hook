@@ -3,12 +3,24 @@ pragma solidity ^0.8.0;
 
 contract Create2Deployer {
     event Deployed(address addr, bytes32 salt);
+    event Create2Revert(bytes revertData);
 
     function deploy(bytes memory bytecode, bytes32 salt) public returns (address addr) {
         assembly {
-            addr := create2(0, add(bytecode, 0x20), mload(bytecode), salt)
+            let encoded_data := add(bytecode, 0x20)
+            let encoded_size := mload(bytecode)
+            addr := create2(0, encoded_data, encoded_size, salt)
+            if iszero(addr) {
+                // Copy returndata
+                let ptr := mload(0x40)
+                let size := returndatasize()
+                returndatacopy(ptr, 0, size)
+                // Emit event with revert data
+                // log1(ptr, size, keccak256("Create2Revert(bytes)"))
+                // Instead, revert with data so ethers can catch it
+                revert(ptr, size)
+            }
         }
-        require(addr != address(0), "CREATE2: deploy failed");
         emit Deployed(addr, salt);
     }
 }
