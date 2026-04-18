@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "fuzz": "forge test --fuzz-runs 1000",
+    "fuzz": "forge test --match-path test/IdleLiquidityHookEnterprise.fuzz.t.sol --fuzz-runs 5000 -vv",
+    "gas-report": "forge test --match-path test/IdleLiquidityHookEnterprise.gas.t.sol --report-gas"
   },
   "keywords": [],
   "author": "",
@@ -17,6 +20,7 @@
     "ethers": "^6.16.0",
     "hardhat": "^2.28.6",
     "hardhat-gas-reporter": "^2.3.0",
+    "solhint": "^6.2.1",
     "ts-node": "^10.9.2",
     "typescript": "~5.8.0"
   },

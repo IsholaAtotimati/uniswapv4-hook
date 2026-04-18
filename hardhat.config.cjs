@@ -90,9 +90,18 @@ task("full-test", "Runs all unit, fuzz, integration tests and gas reports")
     await hre.run("test");
   });
 
+// Use single API key (Etherscan v2 style) and register Uniscan as a custom chain
 config.etherscan = {
-  apiKey: {
-    sepolia: process.env.ETHERSCAN_API_KEY || ""
-  }
+  apiKey: process.env.ETHERSCAN_API_KEY || "",
+  customChains: [
+    {
+      network: "unichainTest",
+      chainId: 1301,
+      urls: {
+        apiURL: "https://api.uniscan.xyz/api",
+        browserURL: "https://uniscan.xyz",
+      },
+    },
+  ],
 };
 module.exports = config;
