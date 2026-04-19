@@ -134,11 +134,12 @@ contract IdleLiquidityHookEnterprise is
         require(msg.sender == owner() || msg.sender == address(this), "NOT_AUTHORIZED");
         address[] storage lps = trackedLPs[pid];
         uint256 len = lps.length;
+        require(len > 0, "NO_LPS");
         uint256 end = start + maxBatch > len ? len : start + maxBatch;
         int24 tick = _getCurrentTick(pid);
         for (uint256 i = start; i < end; i++) {
-            emit RebalanceAttempt(pid, lps[i]);
-            _rebalanceSingleLP(pid, lps[i], tick);
+            address lp = lps[i];
+            _rebalanceSingleLP(pid, lp, tick);
         }
         if (end == len) {
             _needUpdate[pid] = false;
@@ -404,18 +405,141 @@ contract IdleLiquidityHookEnterprise is
         require(pool != address(0), "ZERO_POOL");
         require(aToken != address(0), "ZERO_ATOKEN");
 
-        poolConfig[pid].assets[side].vault = IERC4626(address(0));
-        poolConfig[pid].assets[side].aavePool = IPool(pool);
-        poolConfig[pid].assets[side].aToken = IERC20(aToken);
-        poolConfig[pid].assets[side].asset = asset;
-        poolConfig[pid].assets[side].strategy = Strategy.AAVE;
+        AssetConfig storage ac = poolConfig[pid].assets[side];
 
-        poolConfig[pid].lpShareBP = lpShareBP;
-        poolConfig[pid].protocolShareBP = protocolShareBP;
+        // minimize SSTOREs: only write fields if they differ
+        if (address(ac.vault) != address(0)) {
+            ac.vault = IERC4626(address(0));
+        }
+        if (address(ac.aavePool) != pool) {
+            ac.aavePool = IPool(pool);
+        }
+        if (address(ac.aToken) != aToken) {
+            ac.aToken = IERC20(aToken);
+        }
+        if (ac.asset != asset) {
+            ac.asset = asset;
+        }
+        if (ac.strategy != Strategy.AAVE) {
+            ac.strategy = Strategy.AAVE;
+        }
+
+        if (poolConfig[pid].lpShareBP != lpShareBP) {
+            poolConfig[pid].lpShareBP = lpShareBP;
+        }
+        if (poolConfig[pid].protocolShareBP != protocolShareBP) {
+            poolConfig[pid].protocolShareBP = protocolShareBP;
+        }
 
         if (!poolExists[pid]) {
             allPools.push(pid);
             poolExists[pid] = true;
+        }
+    }
+
+    // Selective variant: `flags` bitmask controls which fields to update.
+    // bit 0 (1): update asset/pool/aToken/strategy/vault
+    // bit 1 (2): update lpShareBP
+    // bit 2 (4): update protocolShareBP
+    function setPoolConfigAaveSelective(
+        PoolId pid,
+        uint8 side,
+        address asset,
+        address pool,
+        address aToken,
+        uint256 lpShareBP,
+        uint256 protocolShareBP,
+        uint8 flags
+    ) external onlyOwner {
+        require(aToken != address(0) || (flags & 1) == 0, "ZERO_ATOKEN");
+        require(pool != address(0) || (flags & 1) == 0, "ZERO_POOL");
+        require(asset != address(0) || (flags & 1) == 0, "ZERO_ASSET");
+
+        AssetConfig storage ac = poolConfig[pid].assets[side];
+        bool anyChange = false;
+
+        if ((flags & 1) != 0) {
+            if (address(ac.vault) != address(0)) {
+                ac.vault = IERC4626(address(0));
+            }
+            if (address(ac.aavePool) != pool) {
+                ac.aavePool = IPool(pool);
+                anyChange = true;
+            }
+            if (address(ac.aToken) != aToken) {
+                ac.aToken = IERC20(aToken);
+                anyChange = true;
+            }
+            if (ac.asset != asset) {
+                ac.asset = asset;
+                anyChange = true;
+            }
+            if (ac.strategy != Strategy.AAVE) {
+                ac.strategy = Strategy.AAVE;
+                anyChange = true;
+            }
+        }
+
+        if ((flags & 2) != 0) {
+            if (poolConfig[pid].lpShareBP != lpShareBP) {
+                poolConfig[pid].lpShareBP = lpShareBP;
+                anyChange = true;
+            }
+        }
+
+        if ((flags & 4) != 0) {
+            if (poolConfig[pid].protocolShareBP != protocolShareBP) {
+                poolConfig[pid].protocolShareBP = protocolShareBP;
+                anyChange = true;
+            }
+        }
+
+        if (anyChange && !poolExists[pid]) {
+            allPools.push(pid);
+            poolExists[pid] = true;
+        }
+    }
+
+    // Lower-risk helper to update only the BP rates (writes only two slots).
+    function updateRates(PoolId pid, uint256 lpShareBP, uint256 protocolShareBP) external onlyOwner {
+        bool changed = false;
+        if (poolConfig[pid].lpShareBP != lpShareBP) {
+            poolConfig[pid].lpShareBP = lpShareBP;
+            changed = true;
+        }
+        if (poolConfig[pid].protocolShareBP != protocolShareBP) {
+            poolConfig[pid].protocolShareBP = protocolShareBP;
+            changed = true;
+        }
+        if (changed && !poolExists[pid]) {
+            allPools.push(pid);
+            poolExists[pid] = true;
+        }
+    }
+
+    // Batch update helper: update rates for multiple pools in one tx.
+    function updateRatesBatch(
+        PoolId[] calldata pids,
+        uint256[] calldata lpShareBPs,
+        uint256[] calldata protocolShareBPs
+    ) external onlyOwner {
+        uint256 n = pids.length;
+        require(lpShareBPs.length == n && protocolShareBPs.length == n, "LENGTH_MISMATCH");
+        for (uint256 i = 0; i < n; i++) {
+            PoolId pid = pids[i];
+            bool changed = false;
+            if (poolConfig[pid].lpShareBP != lpShareBPs[i]) {
+                poolConfig[pid].lpShareBP = lpShareBPs[i];
+                changed = true;
+            }
+            if (poolConfig[pid].protocolShareBP != protocolShareBPs[i]) {
+                poolConfig[pid].protocolShareBP = protocolShareBPs[i];
+                changed = true;
+            }
+            if (changed && !poolExists[pid]) {
+                allPools.push(pid);
+                poolExists[pid] = true;
+            }
         }
     }
 

@@ -61,6 +61,12 @@ All signatures below reference the implementation in [contracts/hooks/IdleLiquid
 - `function setPoolConfigAave(PoolId pid, uint8 side, ILendingPool _lendingPool, IERC20 _aToken, address _asset, uint256 lpBP, uint256 protocolBP)` — owner-only: configure an Aave lending pool flow for one side of the pool; `side` must be 0 or 1. Records the specified aToken and asset in `poolConfig[pid].assets[side]`.
 - `function setPoolConfigAave(PoolId pid, uint8 side, ILendingPool _lendingPool, IERC20 _aToken, address _asset, uint256 lpBP, uint256 protocolBP)` — owner-only: configure an Aave lending pool flow for one side of the pool; `side` must be 0 or 1. Records the specified aToken and asset in `poolConfig[pid].assets[side]`.
 
+- `function setPoolConfigAaveSelective(PoolId pid, uint8 side, address asset, address pool, address aToken, uint256 lpShareBP, uint256 protocolShareBP, uint8 flags)` — owner-only: selective setter that updates only the fields indicated by the `flags` bitmask. Flags: bit0=asset/pool/aToken/strategy, bit1=lpShareBP, bit2=protocolShareBP. Use when callers need to avoid rewriting all storage slots.
+- `function updateRates(PoolId pid, uint256 lpShareBP, uint256 protocolShareBP)` — owner-only: minimal helper that updates only the two BP slots for `pid` (fast common-case for rate changes).
+- `function updateRatesBatch(PoolId[] pids, uint256[] lpShareBPs, uint256[] protocolShareBPs)` — owner-only: batch variant that updates rates for multiple pools in one transaction; amortizes per-call overhead and reduces gas per-pool when updating many pools.
+
+Recommendation: prefer `updateRatesBatch` when changing rates for multiple pools at once. For single-pool updates call `updateRates`. If you must change token/strategy metadata, use `setPoolConfigAave` or `setPoolConfigAaveSelective` with the appropriate flags.
+
 
 - `function setPriceFeed(address asset, AggregatorV3Interface feed)` — owner-only: associate a Chainlink price feed with an asset. Used for external analytics or valuation, but currently only stores the mapping and emits `PriceFeedUpdated`.
 - `function setPriceFeed(address asset, AggregatorV3Interface feed)` — owner-only: associate a Chainlink price feed with an asset. Used for external analytics or valuation, but currently only stores the mapping and emits `PriceFeedUpdated`.

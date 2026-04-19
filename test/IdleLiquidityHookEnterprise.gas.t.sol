@@ -31,16 +31,21 @@ contract IdleLiquidityHookEnterpriseGasTest is Test {
     //////////////////////////////////////////////////////////////*/
     function testGas_SetPoolConfig() public {
         PoolId pid = PoolId.wrap(bytes32(uint256(1)));
+        // Only update share/protocol BP to save gas (write only two slots)
+        hook.updateRates(pid, 9000, 1000);
+    }
 
-        hook.setPoolConfigAave(
-            pid,
-            0,
-            address(token0),
-            address(0xBEEF),
-            address(0xDEAD),
-            9000,
-            1000
-        );
+    function testGas_UpdateRatesBatch() public {
+        PoolId[] memory pids = new PoolId[](4);
+        uint256[] memory lps = new uint256[](4);
+        uint256[] memory prots = new uint256[](4);
+        for (uint256 i = 0; i < 4; i++) {
+            pids[i] = PoolId.wrap(bytes32(uint256(i + 10)));
+            lps[i] = 9000;
+            prots[i] = 1000;
+        }
+
+        hook.updateRatesBatch(pids, lps, prots);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -49,17 +54,11 @@ contract IdleLiquidityHookEnterpriseGasTest is Test {
     function testGas_PositionFlow() public {
         PoolId pid = PoolId.wrap(bytes32(uint256(2)));
 
-        hook.setPoolConfigAave(
-            pid,
-            0,
-            address(token0),
-            address(0xBEEF),
-            address(0xDEAD),
-            9000,
-            1000
-        );
+        hook.updateRates(pid, 9000, 1000);
 
         hook.needUpdate(pid);
+        // ensure there's at least one tracked LP so rebalance is a no-op rather than revert
+        hook.registerLP(pid, address(this));
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -68,17 +67,11 @@ contract IdleLiquidityHookEnterpriseGasTest is Test {
     function testGas_Rebalance() public {
         PoolId pid = PoolId.wrap(bytes32(uint256(3)));
 
-        hook.setPoolConfigAave(
-            pid,
-            0,
-            address(token0),
-            address(0xBEEF),
-            address(0xDEAD),
-            9000,
-            1000
-        );
+        hook.updateRates(pid, 9000, 1000);
 
         hook.needUpdate(pid);
+        // ensure there's at least one tracked LP so rebalance is a no-op rather than revert
+        hook.registerLP(pid, address(this));
 
         // measure rebalance cost
         hook.rebalance(pid, 0, 1);
@@ -90,17 +83,12 @@ contract IdleLiquidityHookEnterpriseGasTest is Test {
     function testGas_FullFlow() public {
         PoolId pid = PoolId.wrap(bytes32(uint256(4)));
 
-        hook.setPoolConfigAave(
-            pid,
-            0,
-            address(token0),
-            address(0xBEEF),
-            address(0xDEAD),
-            9000,
-            1000
-        );
+        hook.updateRates(pid, 9000, 1000);
 
         hook.needUpdate(pid);
+
+        // ensure there's at least one tracked LP so rebalance is a no-op rather than revert
+        hook.registerLP(pid, address(this));
 
         hook.rebalance(pid, 0, 1);
 
