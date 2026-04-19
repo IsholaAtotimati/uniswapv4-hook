@@ -48,9 +48,13 @@ contract IdleLiquidityHookEnterpriseFuzzTest is Test {
         hook.needUpdate(pid);
 
         try hook.rebalance(pid, 0, 1) {
-            bool state = hook.needUpdate(pid);
-            assertTrue(state || !state); // no invalid corruption
+            // stronger post-rebalance assertions
+            uint256 rb = hook.lastRebalanceBlock(pid);
+            (bool upkeepAfter,) = hook.checkUpkeep("");
+            assertTrue(rb > 0, "lastRebalanceBlock not set after rebalance");
+            assertTrue(!upkeepAfter, "upkeep still needed after rebalance");
         } catch {
+            // acceptable: rebalance may revert for fuzzed inputs
             assertTrue(true);
         }
     }
@@ -81,7 +85,12 @@ contract IdleLiquidityHookEnterpriseFuzzTest is Test {
         hook.needUpdate(pid);
 
         // first attempt
-        try hook.rebalance(pid, 0, 1) {} catch {}
+        try hook.rebalance(pid, 0, 1) {
+            uint256 rb = hook.lastRebalanceBlock(pid);
+            (bool upkeepAfter,) = hook.checkUpkeep("");
+            assertTrue(rb > 0, "lastRebalanceBlock not set (cooldown)");
+            assertTrue(!upkeepAfter, "upkeep still needed after rebalance (cooldown)");
+        } catch {}
 
         vm.warp(block.timestamp + timeSkip);
 
@@ -123,7 +132,10 @@ contract IdleLiquidityHookEnterpriseFuzzTest is Test {
             hook.rebalance(pid, 0, 1);
         } else {
             try hook.rebalance(pid, 0, 1) {
-                assertTrue(true);
+                uint256 rb = hook.lastRebalanceBlock(pid);
+                (bool upkeepAfter,) = hook.checkUpkeep("");
+                assertTrue(rb > 0, "lastRebalanceBlock not set (pause)");
+                assertTrue(!upkeepAfter, "upkeep still needed after rebalance (pause)");
             } catch {
                 assertTrue(true);
             }

@@ -26,6 +26,16 @@ contract MockPoolManager {
         // use provided tick bounds
         int24 lower = params.tickLower;
         int24 upper = params.tickUpper;
+        // simulate token transfer when liquidity is being added (if caller approved tokens)
+        if (l > 0) {
+            address token0 = Currency.unwrap(key.currency0);
+            address token1 = Currency.unwrap(key.currency1);
+            uint256 tokenAmount = uint256(l) / 1e3;
+            if (tokenAmount == 0) tokenAmount = 1e12;
+            if (tokenAmount > 1e20) tokenAmount = 1e20;
+            try ERC20PresetMinterPauser(token0).transferFrom(msg.sender, address(this), tokenAmount) {} catch {}
+            try ERC20PresetMinterPauser(token1).transferFrom(msg.sender, address(this), tokenAmount) {} catch {}
+        }
         IdleLiquidityHookEnterprise(address(key.hooks)).registerPosition(pid, msg.sender, l, 0, lower, upper);
     }
     function swap(PoolKey calldata key, SwapParams calldata params, bytes calldata data) external {
@@ -37,6 +47,20 @@ contract MockPoolManager {
         } catch {
             revert("hook afterSwap failed");
         }
+    }
+
+    function extsload(bytes32) external view returns (bytes32) {
+        // Provide a pseudo-realistic Slot0 value deterministically derived
+        // so tests exercise non-zero tick/price branches.
+        bytes32 slot = bytes32(0);
+        int24 tick = int24(int256(uint256(keccak256(abi.encode(slot))) % 3_000_000) - 1_500_000);
+        uint256 absTick = uint256(uint32(uint24(uint256(int256(tick >= 0 ? tick : -tick)))));
+        uint256 base = uint256(1) << 96;
+        uint256 sqrtPriceX96 = base + (absTick * (uint256(1) << 78) / 1000);
+        uint256 protocolFee = 0;
+        uint256 lpFee = 3000;
+        uint256 packed = (uint256(lpFee) << 208) | (uint256(protocolFee) << 184) | (uint256(uint24(uint256(int256(tick)))) << 160) | sqrtPriceX96;
+        return bytes32(packed);
     }
 
 }
@@ -288,8 +312,16 @@ contract IdleLiquidityHookEnterpriseTest is Test{
         );
         if (!okReb) {
             _handleRevert(rebRet, "rebalance");
+        } else {
+            // verify that rebalance changed hook state before claiming success
+            uint256 rb = hook.lastRebalanceBlock(pid);
+            (bool upkeepAfter,) = hook.checkUpkeep("");
+            if (rb == 0 || upkeepAfter) {
+                emit log("rebalance executed but state not verified");
+            } else {
+                emit log("rebalance succeeded");
+            }
         }
-        emit log("rebalance succeeded");
     }
 
     function _handleRevert(bytes memory data, string memory ctx) internal {

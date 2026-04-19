@@ -13,7 +13,17 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 contract MockPoolManagerLocal {
     function initialize(PoolKey calldata, uint160) external {}
-    function extsload(bytes32) external view returns (bytes32) { return bytes32(0); }
+    function extsload(bytes32) external view returns (bytes32) {
+        bytes32 slot = bytes32(0);
+        int24 tick = int24(int256(uint256(keccak256(abi.encode(slot))) % 1_000_000) - 500_000);
+        uint256 absTick = uint256(uint32(uint24(uint256(int256(tick >= 0 ? tick : -tick)))));
+        uint256 base = uint256(1) << 96;
+        uint256 sqrtPriceX96 = base + (absTick * (uint256(1) << 76) / 1000);
+        uint256 protocolFee = 0;
+        uint256 lpFee = 3000;
+        uint256 packed = (uint256(lpFee) << 208) | (uint256(protocolFee) << 184) | (uint256(uint24(uint256(int256(tick)))) << 160) | sqrtPriceX96;
+        return bytes32(packed);
+    }
 }
 
 contract IdleLiquidityHookEnterpriseOfflineMinimal is Test {

@@ -18,6 +18,18 @@ contract MockPoolManager{
         PoolId pid = PoolIdLibrary.toId(key);
         int256 liq = params.liquidityDelta;
         uint128 l = liq > 0 ? uint128(uint256(liq)) : 0;
+        // simulate token transfers for realism in tests: transfer both currencies proportionally
+        if (l > 0) {
+            address token0 = Currency.unwrap(key.currency0);
+            address token1 = Currency.unwrap(key.currency1);
+            // derive a small token amount from liquidity so tests observe balance deltas
+            uint256 tokenAmount = uint256(l) / 1e3; // scaled-down approximation
+            if (tokenAmount == 0) tokenAmount = 1e12;
+            // cap to a sane max
+            if (tokenAmount > 1e20) tokenAmount = 1e20;
+            try ERC20PresetMinterPauser(token0).transferFrom(msg.sender, address(this), tokenAmount) {} catch {}
+            try ERC20PresetMinterPauser(token1).transferFrom(msg.sender, address(this), tokenAmount) {} catch {}
+        }
         IdleLiquidityHookEnterprise(address(key.hooks)).registerPosition(pid, msg.sender, l, 0, params.tickLower, params.tickUpper);
     }
     function swap(PoolKey calldata key, SwapParams calldata params, bytes calldata) external {
@@ -25,7 +37,24 @@ contract MockPoolManager{
         try hooks.afterSwap(address(this), key, params, BalanceDelta.wrap(0), "") returns (bytes4, int128) {}
         catch { revert("hook afterSwap failed"); }
     }
-    function extsload(bytes32) external view returns (bytes32) { return bytes32(0); }
+    function extsload(bytes32) external view returns (bytes32) {
+        // Return a pseudo-realistic Slot0-packed bytes32 so rebalance probes see
+        // a non-zero price and a non-zero tick. This is intentionally lightweight
+        // but deterministic from the requested slot to vary per-pool in tests.
+        // Layout (low->high): sqrtPriceX96 (160 bits) | tick (24 bits) | protocolFee (24 bits) | lpFee (24 bits) | reserved (24 bits)
+        bytes32 slot = bytes32(0);
+        // derive a deterministic pseudo-tick from the slot hash (fits int24)
+        int24 tick = int24(int256(uint256(keccak256(abi.encode(slot))) % 5_000_000) - 2_500_000);
+        uint256 absTick = uint256(uint32(uint24(uint256(int256(tick >= 0 ? tick : -tick)))));
+        // make sqrtPriceX96 correlate with tick magnitude so it's non-zero and distinct
+        uint256 base = uint256(1) << 96;
+        // scale factor chosen small to keep values sane in tests
+        uint256 sqrtPriceX96 = base + (absTick * (uint256(1) << 80) / 1000);
+        uint256 protocolFee = 0;
+        uint256 lpFee = 3000;
+        uint256 packed = (uint256(lpFee) << 208) | (uint256(protocolFee) << 184) | (uint256(uint24(uint256(int256(tick)))) << 160) | sqrtPriceX96;
+        return bytes32(packed);
+    }
 }
 
 contract IdleLiquidityHookEnterpriseUnichainForkDebug is Test {

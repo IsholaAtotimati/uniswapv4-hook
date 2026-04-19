@@ -75,6 +75,11 @@ contract IdleLiquidityHookEnterpriseGasTest is Test {
 
         // measure rebalance cost
         hook.rebalance(pid, 0, 1);
+        // post-rebalance assertions: ensure lastRebalanceBlock updated and upkeep cleared
+        uint256 rb = hook.lastRebalanceBlock(pid);
+        (bool upkeepAfter,) = hook.checkUpkeep("");
+        assertTrue(rb > 0, "lastRebalanceBlock not set");
+        assertTrue(!upkeepAfter, "upkeep still needed after rebalance");
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -91,6 +96,11 @@ contract IdleLiquidityHookEnterpriseGasTest is Test {
         hook.registerLP(pid, address(this));
 
         hook.rebalance(pid, 0, 1);
+        // verify lastRebalanceBlock and upkeep cleared
+        uint256 rb2 = hook.lastRebalanceBlock(pid);
+        (bool upkeepAfter2,) = hook.checkUpkeep("");
+        assertTrue(rb2 > 0, "lastRebalanceBlock not set (fullflow)");
+        assertTrue(!upkeepAfter2, "upkeep still needed after rebalance (fullflow)");
 
         hook.needUpdate(pid);
     }
