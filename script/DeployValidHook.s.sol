@@ -1,40 +1,69 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
-
 import "forge-std/Script.sol";
+import "forge-std/console2.sol";
+
+// Uniswap v4 imports
+import {Hooks} from "v4-core/libraries/Hooks.sol";
+import {HookMiner} from "v4-periphery/utils/HookMiner.sol";
+// Your hook
 import "../src/hooks/IdleLiquidityHookEnterprise.sol";
-import "../src/helpers/Create2Deployer.sol";
 
-contract DeployValidHook is Script {
+contract DeployUnichain is Script{
+
     function run() external {
+
+        // ─────────────────────────────────────────────
+        // 1. ENV SETUP
+        // ─────────────────────────────────────────────
         address poolManager = vm.envAddress("POOL_MANAGER_ADDRESS");
-        address deployer = vm.envAddress("CREATE2_DEPLOYER_ADDRESS"); // Use on-chain deployer
+        uint256 pk = vm.envUint("DEPLOYER_PRIVATE_KEY");
 
+        require(poolManager != address(0), "Invalid PoolManager");
+
+        // ─────────────────────────────────────────────
+        // 2. HOOK CONFIGURATION
+        // ─────────────────────────────────────────────
+        // You only use afterSwap → correct flag
+        uint160 flags = Hooks.AFTER_SWAP_FLAG;
+
+        // ─────────────────────────────────────────────
+        // 3. BYTECODE + CONSTRUCTOR
+        // ─────────────────────────────────────────────
         bytes memory bytecode = type(IdleLiquidityHookEnterprise).creationCode;
-        bytes memory initCode = abi.encode(poolManager);
-        bytes memory fullBytecode = abi.encodePacked(bytecode, initCode);
+        bytes memory constructorArgs = abi.encode(poolManager);
 
-        uint256 salt;
-        address predicted;
-        uint256 mask = 0xFFF;
-        uint256 required = 1 << 7; // AFTER_SWAP_FLAG
+        // ─────────────────────────────────────────────
+        // 4. FIND VALID HOOK ADDRESS (HookMiner)
+        // ─────────────────────────────────────────────
+        (address hookAddress, bytes32 salt) =
+            HookMiner.find(
+                address(this),
+                flags,
+                bytecode,
+                constructorArgs
+            );
 
-        for (uint256 i = 0; i < 100_000; i++) {
-            bytes32 s = bytes32(i);
-            predicted = computeCreate2Address(deployer, s, keccak256(fullBytecode));
-            if (uint256(uint160(predicted)) & mask == required) {
-                salt = i;
-                break;
-            }
-        }
+        console2.log("Predicted hook address:", hookAddress);
+        console2.log("Selected salt:", uint256(salt));
 
-        console2.log("Deploying to valid hook address:", predicted);
-        vm.broadcast();
-        Create2Deployer(deployer).deploy(fullBytecode, bytes32(salt));
-        console2.log("Deployed IdleLiquidityHookEnterprise at:", predicted);
-    }
+        // ─────────────────────────────────────────────
+        // 5. DEPLOY VIA CREATE2
+        // ─────────────────────────────────────────────
+        vm.startBroadcast(pk);
 
-    function computeCreate2Address(address deployer, bytes32 salt, bytes32 codeHash) internal pure returns (address) {
-        return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), deployer, salt, codeHash)))));
+        IdleLiquidityHookEnterprise hook =
+            new IdleLiquidityHookEnterprise{salt: salt}(poolManager);
+
+        vm.stopBroadcast();
+
+        // ─────────────────────────────────────────────
+        // 6. VERIFY CORRECTNESS
+        // ─────────────────────────────────────────────
+        require(address(hook) == hookAddress, "Hook address mismatch");
+        require(address(hook).code.length > 0, "Deployment failed");
+
+        console2.log("SUCCESS: Valid Uniswap v4 Hook deployed at:");
+        console2.log(address(hook));
     }
 }

@@ -1,1 +1,10 @@
 forge-std/=lib/forge-std/src/
+@uniswap/v4-core/=lib/v4-core/
+@uniswap/v4-periphery/=lib/v4-periphery/
+@openzeppelin/=lib/v4-core/lib/openzeppelin-contracts/
+v4-core/=lib/v4-core/
+v4-periphery/=lib/v4-periphery/
+solmate/=lib/v4-core/lib/solmate/
+@openzeppelin/contracts/security/=lib/v4-core/lib/openzeppelin-contracts/contracts/utils/
+@uniswap/v4-core/src/types/=src/types/
+

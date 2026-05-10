@@ -11,7 +11,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {ERC20PresetMinterPauser} from "@openzeppelin/contracts/token/ERC20/presets/ERC20PresetMinterPauser.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Status} from "../contracts/types/IdleLiquidityTypes.sol";
+import {Status} from "../src/types/IdleLiquidityTypes.sol";
 
 contract InvariantMockPoolManager {
     function initialize(PoolKey calldata, uint160) external {}
@@ -29,7 +29,7 @@ contract InvariantMockPoolManager {
         }
         IdleLiquidityHookEnterprise(address(key.hooks)).registerPosition(pid, msg.sender, l, 0, params.tickLower, params.tickUpper);
     }
-    function swap(PoolKey calldata key, SwapParams calldata params, bytes calldata) external {
+    function swap(PoolKey calldata key, IPoolManager.SwapParams calldata params, bytes calldata) external {
         IHooks hooks = key.hooks;
         try hooks.afterSwap(address(this), key, params, BalanceDelta.wrap(0), "") returns (bytes4, int128) {} catch { revert("hook afterSwap failed"); }
     }
@@ -77,7 +77,7 @@ contract IdleLiquidityHookEnterpriseInvariants is Test {
     // Simple invariant-style sequence runner that performs a few actions and checks invariants.
     function test_invariants_sequence() public {
         ModifyLiquidityParams memory lp = ModifyLiquidityParams({tickLower: -120, tickUpper: 120, liquidityDelta: int256(1e18), salt: bytes32(0)});
-        SwapParams memory sp = SwapParams({zeroForOne: true, amountSpecified: int256(1e18/100), sqrtPriceLimitX96: 0});
+        IPoolManager.SwapParams memory sp = IPoolManager.SwapParams({zeroForOne: true, amountSpecified: int256(1e18/100), sqrtPriceLimitX96: 0});
 
         // start with an add-liquidity
         (bool okMod, ) = address(pm).call(abi.encodeWithSelector(IPoolManager.modifyLiquidity.selector, PoolKey({currency0: Currency.wrap(address(t0)) < Currency.wrap(address(t1)) ? Currency.wrap(address(t0)) : Currency.wrap(address(t1)), currency1: Currency.wrap(address(t0)) < Currency.wrap(address(t1)) ? Currency.wrap(address(t1)) : Currency.wrap(address(t0)), fee: 3000, tickSpacing: 60, hooks: IHooks(address(hook))}), lp, ""));

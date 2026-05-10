@@ -65,7 +65,7 @@ contract IdleLiquidityHookEnterpriseForkTest is Test, IUnlockCallback {
 
         // We'll call unlock from this test contract (which implements IUnlockCallback)
 
-        SwapParams memory params = SwapParams({
+        IPoolManager.SwapParams memory params = IPoolManager.SwapParams({
             zeroForOne: true,
             amountSpecified: int256(1e18),
             sqrtPriceLimitX96: 0
@@ -113,7 +113,7 @@ contract IdleLiquidityHookEnterpriseForkTest is Test, IUnlockCallback {
         PoolId pid = PoolIdLibrary.toId(key);
 
         // simulate swap first via unlock flow which will call the hook
-        SwapParams memory params = SwapParams({
+        IPoolManager.SwapParams memory params = IPoolManager.SwapParams({
             zeroForOne: true,
             amountSpecified: int256(1e18),
             sqrtPriceLimitX96: 0
@@ -154,7 +154,7 @@ contract IdleLiquidityHookEnterpriseForkTest is Test, IUnlockCallback {
     // IUnlockCallback implementation called by poolManager.unlock
     function unlockCallback(bytes calldata data) external override returns (bytes memory) {
         // decode expected (PoolKey, SwapParams) and call hook.afterSwap to simulate the swap hook invocation
-        (PoolKey memory key, SwapParams memory params) = abi.decode(data, (PoolKey, SwapParams));
+        (PoolKey memory key, IPoolManager.SwapParams memory params) = abi.decode(data, (PoolKey, IPoolManager.SwapParams));
         // Call hook.afterSwap to simulate the hook being invoked during a swap
         try hook.afterSwap(address(this), key, params, BalanceDelta.wrap(0), "") returns (bytes4, int128) {
             // ignore

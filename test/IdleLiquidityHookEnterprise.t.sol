@@ -3,7 +3,7 @@ pragma solidity ^0.8.0;
 
 import "forge-std/Test.sol";
 import "../src/hooks/IdleLiquidityHookEnterprise.sol";
-import {Status, Strategy} from "contracts/types/IdleLiquidityTypes.sol";
+import {Status, Strategy} from "../src/types/IdleLiquidityTypes.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -14,7 +14,7 @@ import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolManager} from "../src/managers/PoolManager.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Position} from "contracts/types/IdleLiquidityTypes.sol";
+import {Position} from "../src/types/IdleLiquidityTypes.sol";
 
 contract MockPoolManager {
     // Minimal mock to satisfy constructor and exercise hook flow in local tests
@@ -42,7 +42,12 @@ contract MockPoolManager {
         // forward to the hook registered in the PoolKey
         IHooks hooks = key.hooks;
         // call afterSwap on the hook to simulate a swap event
-        try hooks.afterSwap(address(this), key, params, BalanceDelta.wrap(0), data) returns (bytes4, int128) {
+        IPoolManager.SwapParams memory ipParams = IPoolManager.SwapParams({
+            zeroForOne: params.zeroForOne,
+            amountSpecified: params.amountSpecified,
+            sqrtPriceLimitX96: params.sqrtPriceLimitX96
+        });
+        try hooks.afterSwap(address(this), key, ipParams, BalanceDelta.wrap(0), data) returns (bytes4, int128) {
             // ignore result
         } catch {
             revert("hook afterSwap failed");
@@ -50,23 +55,22 @@ contract MockPoolManager {
     }
 
     function extsload(bytes32) external view returns (bytes32) {
-        // Provide a pseudo-realistic Slot0 value deterministically derived
-        // so tests exercise non-zero tick/price branches.
+        // Deterministic in-range tick for tests: [-120, 120]
         bytes32 slot = bytes32(0);
-        int24 tick = int24(int256(uint256(keccak256(abi.encode(slot))) % 3_000_000) - 1_500_000);
+        uint256 h = uint256(keccak256(abi.encode(slot)));
+        int24 tick = int24(int256(h % 241) - 120); // maps to [-120..120]
         uint256 absTick = uint256(uint32(uint24(uint256(int256(tick >= 0 ? tick : -tick)))));
         uint256 base = uint256(1) << 96;
-        uint256 sqrtPriceX96 = base + (absTick * (uint256(1) << 78) / 1000);
+        uint256 sqrtPriceX96 = base + (absTick * (uint256(1) << 80) / 1000);
         uint256 protocolFee = 0;
         uint256 lpFee = 3000;
         uint256 packed = (uint256(lpFee) << 208) | (uint256(protocolFee) << 184) | (uint256(uint24(uint256(int256(tick)))) << 160) | sqrtPriceX96;
         return bytes32(packed);
     }
-
 }
 
 // Simple contract that reverts with a custom error for testing decode logic
-error MyCustomError(uint256 code, address who);
+// error MyCustomError(uint256 code, address who);
 contract FailContract {
     error MyCustomError(uint256 code, address who);
     function fail() external {

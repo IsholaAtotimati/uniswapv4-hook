@@ -162,8 +162,8 @@ library RebalanceManager {
         IERC20 token = IERC20(ac.asset);
         require(address(ac.aavePool) != address(0), "AAVE_NOT_SET");
         require(address(ac.aToken) != address(0), "ATOKEN_NOT_SET");
-        token.safeApprove(address(ac.aavePool), 0);
-        token.safeApprove(address(ac.aavePool), amount);
+        token.forceApprove(address(ac.aavePool), 0);
+        token.forceApprove(address(ac.aavePool), amount);
         uint256 beforeBal = ac.aToken.balanceOf(address(this));
         ac.aavePool.supply(ac.asset, amount, address(this), 0);
         uint256 afterBal = ac.aToken.balanceOf(address(this));
@@ -188,8 +188,8 @@ library RebalanceManager {
     ) internal {
         IERC20 token = IERC20(ac.asset);
         require(address(ac.vault) != address(0), "VAULT_NOT_SET");
-        token.safeApprove(address(ac.vault), 0);
-        token.safeApprove(address(ac.vault), amount);
+        token.forceApprove(address(ac.vault), 0);
+        token.forceApprove(address(ac.vault), amount);
         uint256 beforeBal = ac.vault.balanceOf(address(this));
         ac.vault.deposit(amount, address(this));
         uint256 afterBal = ac.vault.balanceOf(address(this));

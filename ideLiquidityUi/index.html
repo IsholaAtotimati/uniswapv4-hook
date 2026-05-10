@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />📊
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>📊 YieldPilot v1</title>
+
+<link rel="stylesheet" href="style.css" />
+
+</head>
+
+<body>
+
+<header>
+    <h1>📊 YieldPilot v1</h1>
+    <button id="connectBtn">Connect Wallet</button>
+</header>
+
+<div class="grid">
+
+    <!-- METRICS -->
+    <div class="card">
+        <h3>TVL</h3>
+        <p id="tvl">--</p>
+    </div>
+
+    <div class="card">
+        <h3>Idle Liquidity</h3>
+        <p id="idle">--</p>
+    </div>
+
+    <div class="card">
+        <h3>Active LPs</h3>
+        <p id="lps">--</p>
+    </div>
+
+    <div class="card">
+        <h3>Yield Captured</h3>
+        <p id="yield">--</p>
+    </div>
+
+</div>
+
+<!-- CHART -->
+<div class="chart-box">
+    <h3>Liquidity Trend</h3>
+    <canvas id="chart"></canvas>
+</div>
+
+<!-- TABLE -->
+<div class="table-box">
+    <h3>LP Performance</h3>
+
+    <table>
+        <thead>
+            <tr>
+                <th>LP</th>
+                <th>Status</th>
+                <th>Liquidity</th>
+                <th>Yield</th>
+                <th>Score</th>
+            </tr>
+        </thead>
+
+        <tbody id="table"></tbody>
+    </table>
+</div>
+
+</head>
+
+<!-- Use minimal ethers stub fallback (no broken UMD bundle) -->
+<script src="lib/ethers-stub.js"></script>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>

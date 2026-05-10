@@ -8,7 +8,7 @@ import {PoolIdLibrary, PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {Status} from "../contracts/types/IdleLiquidityTypes.sol";
+import {Status} from "../src/types/IdleLiquidityTypes.sol";
 import {ERC20PresetMinterPauser} from "@openzeppelin/contracts/token/ERC20/presets/ERC20PresetMinterPauser.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
@@ -34,21 +34,21 @@ contract MockPoolManager{
     }
     function swap(PoolKey calldata key, SwapParams calldata params, bytes calldata) external {
         IHooks hooks = key.hooks;
-        try hooks.afterSwap(address(this), key, params, BalanceDelta.wrap(0), "") returns (bytes4, int128) {}
+        IPoolManager.SwapParams memory ip = IPoolManager.SwapParams({
+            zeroForOne: params.zeroForOne,
+            amountSpecified: params.amountSpecified,
+            sqrtPriceLimitX96: params.sqrtPriceLimitX96
+        });
+        try hooks.afterSwap(address(this), key, ip, BalanceDelta.wrap(0), "") returns (bytes4, int128) {}
         catch { revert("hook afterSwap failed"); }
     }
     function extsload(bytes32) external view returns (bytes32) {
-        // Return a pseudo-realistic Slot0-packed bytes32 so rebalance probes see
-        // a non-zero price and a non-zero tick. This is intentionally lightweight
-        // but deterministic from the requested slot to vary per-pool in tests.
-        // Layout (low->high): sqrtPriceX96 (160 bits) | tick (24 bits) | protocolFee (24 bits) | lpFee (24 bits) | reserved (24 bits)
+        // Deterministic in-range tick for tests: [-120, 120]
         bytes32 slot = bytes32(0);
-        // derive a deterministic pseudo-tick from the slot hash (fits int24)
-        int24 tick = int24(int256(uint256(keccak256(abi.encode(slot))) % 5_000_000) - 2_500_000);
+        uint256 h = uint256(keccak256(abi.encode(slot)));
+        int24 tick = int24(int256(h % 241) - 120); // maps to [-120..120]
         uint256 absTick = uint256(uint32(uint24(uint256(int256(tick >= 0 ? tick : -tick)))));
-        // make sqrtPriceX96 correlate with tick magnitude so it's non-zero and distinct
         uint256 base = uint256(1) << 96;
-        // scale factor chosen small to keep values sane in tests
         uint256 sqrtPriceX96 = base + (absTick * (uint256(1) << 80) / 1000);
         uint256 protocolFee = 0;
         uint256 lpFee = 3000;
@@ -155,6 +155,12 @@ contract IdleLiquidityHookEnterpriseUnichainForkDebug is Test {
         uint256 bal0_before = ERC20PresetMinterPauser(token0Addr).balanceOf(address(this));
         uint256 bal1_before = ERC20PresetMinterPauser(token1Addr).balanceOf(address(this));
         emit log("calling modifyLiquidity (low-level)");
+        emit log_named_address("hook addr (test var)", address(hook));
+        emit log_named_address("poolManager addr (test var)", address(poolManager));
+        emit log_named_address("key.hooks addr (from key)", address(key.hooks));
+        emit log_named_address("hook.poolManager() (hook's stored pm)", address(hook.poolManager()));
+        bytes memory pidBytes = abi.encodePacked(PoolIdLibrary.toId(key));
+        emit log_named_bytes("pid (keccak of key)", pidBytes);
         bool didModify = false;
         (bool okMod, bytes memory modRes) = address(poolManager).call(abi.encodeWithSelector(IPoolManager.modifyLiquidity.selector, key, lp, ""));
         if (okMod) {
@@ -171,6 +177,14 @@ contract IdleLiquidityHookEnterpriseUnichainForkDebug is Test {
                 revert("modify failed");
             }
         }
+        // Inspect position immediately after modifyLiquidity to see if registration happened
+        (uint128 ip_liq0, uint128 ip_liq1, int24 ip_lower, int24 ip_upper, Status ip_status, uint256 ip_lastYieldIndex0, uint256 ip_lastYieldIndex1, uint256 ip_accumulatedYield0, uint256 ip_accumulatedYield1, uint256 ip_vaultShares0, uint256 ip_vaultShares1, uint256 ip_aTokenPrincipal0, uint256 ip_aTokenPrincipal1) = hook.positions(pid, address(this));
+        emit log_named_uint("pos_status_after_modify (enum)", uint256(uint8(ip_status)));
+        emit log_named_uint("pos_liq0_after_modify", uint256(ip_liq0));
+        emit log_named_int("pos_lower_after_modify", int256(ip_lower));
+        emit log_named_int("pos_upper_after_modify", int256(ip_upper));
+        address[] memory lps_now = hook.getTrackedLPs(pid);
+        emit log_named_uint("tracked_lps_len_after_modify", lps_now.length);
 
         // record balances after modifyLiquidity
         uint256 bal0_after = ERC20PresetMinterPauser(token0Addr).balanceOf(address(this));

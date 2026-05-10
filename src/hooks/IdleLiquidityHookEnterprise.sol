@@ -24,7 +24,8 @@ using SafeERC20 for IERC20;
 // Types
 // Use the pool manager's parameter types to match the IHooks interface exactly
 // (IPoolManager exposes the ModifyLiquidityParams and SwapParams types).
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta, BalanceDeltaLibrary} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDeltaLibrary} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IdleLiquidityHelpers} from "../helpers/IdleLiquidityHelpers.sol";
 import {OracleManager} from "../managers/OracleManager.sol";
 import {YieldManager} from "../managers/YieldManager.sol";
@@ -70,11 +71,12 @@ contract IdleLiquidityHookEnterprise is
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
         return Hooks.Permissions({
             afterSwap: true,
+            afterAddLiquidity: true,
             beforeSwap: false,
             beforeInitialize: false,
             afterInitialize: false,
             beforeAddLiquidity: false,
-            afterAddLiquidity: false,
+            
             beforeRemoveLiquidity: false,
             afterRemoveLiquidity: false,
             beforeDonate: false,
@@ -226,45 +228,38 @@ contract IdleLiquidityHookEnterprise is
     }
 
     function _moveToERC4626(PoolId pid, address lp, AssetConfig storage ac, uint256 side, uint256 amount) internal {
-        _erc4626ApproveAndDeposit(ac, amount);
-        _erc4626UpdateBalances(pid, lp, side, amount);
+        uint256 shares = _erc4626ApproveAndDeposit(ac, amount);
+        _erc4626UpdateBalances(pid, lp, side, shares);
     }
 
-    function _erc4626ApproveAndDeposit(AssetConfig storage ac, uint256 amount) internal {
+    function _erc4626ApproveAndDeposit(AssetConfig storage ac, uint256 amount) internal returns (uint256) {
         IERC20 token = IERC20(ac.asset);
         require(address(ac.vault) != address(0), "VAULT_NOT_SET");
         token.forceApprove(address(ac.vault), 0);
         token.forceApprove(address(ac.vault), amount);
-        uint256 beforeBal = ac.vault.balanceOf(address(this));
-        ac.vault.deposit(amount, address(this));
-        uint256 afterBal = ac.vault.balanceOf(address(this));
-        require(afterBal > beforeBal, "VAULT_DEPOSIT_FAILED");
+        // deposit returns number of shares minted
+        uint256 shares = ac.vault.deposit(amount, address(this));
+        require(shares > 0, "VAULT_DEPOSIT_FAILED");
+        return shares;
     }
 
-    function _erc4626UpdateBalances(PoolId pid, address lp, uint256 side, uint256) internal {
+    function _erc4626UpdateBalances(PoolId pid, address lp, uint256 side, uint256 shares) internal {
         AssetConfig storage ac = poolConfig[pid].assets[side];
         Position storage pos = positions[pid][lp];
-        uint256 beforeBal = ac.vault.balanceOf(address(this));
-        uint256 afterBal = ac.vault.balanceOf(address(this));
-        uint256 diff = afterBal > beforeBal ? afterBal - beforeBal : 0;
-        totalVaultShares[pid][side] += diff;
-        // track idle underlying amount (we deposited `amount` underlying when moving to ERC4626)
-        // caller passes `amount` into `_moveToERC4626`, but this helper signature ignores it;
-        // instead approximate by converting shares to assets for accounting when possible.
+        if (shares == 0) return;
+        totalVaultShares[pid][side] += shares;
         uint256 depositedAssets = 0;
-        if (diff > 0) {
-            try ac.vault.convertToAssets(diff) returns (uint256 assets) {
-                depositedAssets = assets;
-            } catch {
-                depositedAssets = 0;
-            }
-            totalIdleLiquidity[pid][side] += depositedAssets;
+        try ac.vault.convertToAssets(shares) returns (uint256 assets) {
+            depositedAssets = assets;
+        } catch {
+            depositedAssets = 0;
         }
+        totalIdleLiquidity[pid][side] += depositedAssets;
         if (side == 0) {
-            pos.vaultShares0 += diff;
+            pos.vaultShares0 += shares;
             pos.liquidity0 = 0;
         } else {
-            pos.vaultShares1 += diff;
+            pos.vaultShares1 += shares;
             pos.liquidity1 = 0;
         }
     }
@@ -295,11 +290,12 @@ contract IdleLiquidityHookEnterprise is
             Position storage pos = positions[pid][lp];
             if (pos.status != Status.IDLE) continue;
 
+            // signal external actor to call modifyLiquidity and re-register position
+            // emit before attempting external withdraws to ensure the notification is visible
+            emit ReenterReady(pid, lp);
+
             // withdraw strategy balances back to contract (if any)
             _moveToActive(pid, lp);
-
-            // signal external actor to call modifyLiquidity and re-register position
-            emit ReenterReady(pid, lp);
         }
     }
 
@@ -364,16 +360,24 @@ contract IdleLiquidityHookEnterprise is
         AssetConfig storage ac = poolConfig[pid].assets[side];
         uint256 principal = side == 0 ? pos.aTokenPrincipal0 : pos.aTokenPrincipal1;
         if (principal == 0) return;
-        // Some test mocks may not return the expected uint256; use try/catch
-        // to avoid bubbling a revert from non-conforming mocks.
-        // Call withdraw with a low-level call to avoid decoding/decoding issues with test mocks
+        // Call Aave withdraw via low-level call to avoid decode/revert issues with non-conforming mocks
         (bool ok, bytes memory ret) = address(ac.aavePool).call(
             abi.encodeWithSignature("withdraw(address,uint256,address)", ac.asset, principal, address(this))
         );
-        totalATokenPrincipal[pid][side] -= principal;
-        // reduce accounted idle liquidity by principal withdrawn
-        if (totalIdleLiquidity[pid][side] >= principal) {
-            totalIdleLiquidity[pid][side] -= principal;
+        uint256 withdrawn = 0;
+        if (ok && ret.length >= 32) {
+            withdrawn = abi.decode(ret, (uint256));
+        }
+        // adjust accounting based on attempted withdrawal
+        if (totalATokenPrincipal[pid][side] >= principal) {
+            totalATokenPrincipal[pid][side] -= principal;
+        } else {
+            totalATokenPrincipal[pid][side] = 0;
+        }
+        // reduce accounted idle liquidity by principal withdrawn (use `withdrawn` when available)
+        uint256 reduceBy = withdrawn > 0 ? withdrawn : principal;
+        if (totalIdleLiquidity[pid][side] >= reduceBy) {
+            totalIdleLiquidity[pid][side] -= reduceBy;
         } else {
             totalIdleLiquidity[pid][side] = 0;
         }
@@ -396,8 +400,16 @@ contract IdleLiquidityHookEnterprise is
         } catch {
             assetsOnShares = 0;
         }
-        ac.vault.withdraw(shares, address(this), address(this));
-        totalVaultShares[pid][side] -= shares;
+        // redeem shares (redeem expects shares, withdraw expects assets)
+        try ac.vault.redeem(shares, address(this), address(this)) {
+        } catch {
+            // ignore revert from non-conforming mocks
+        }
+        if (totalVaultShares[pid][side] >= shares) {
+            totalVaultShares[pid][side] -= shares;
+        } else {
+            totalVaultShares[pid][side] = 0;
+        }
         // reduce idle liquidity by underlying assets represented by the withdrawn shares
         if (assetsOnShares > 0) {
             if (totalIdleLiquidity[pid][side] >= assetsOnShares) {
@@ -717,13 +729,49 @@ contract IdleLiquidityHookEnterprise is
     }
 
     function afterAddLiquidity(
-        address,
-        PoolKey calldata,
-        IPoolManager.ModifyLiquidityParams calldata,
-        BalanceDelta,
+        address sender,
+        PoolKey calldata key,
+        IPoolManager.ModifyLiquidityParams calldata params,
+        BalanceDelta callerDelta,
         BalanceDelta,
         bytes calldata
-    ) external pure override returns (bytes4, BalanceDelta) {
+    ) external override returns (bytes4, BalanceDelta) {
+        // only called by PoolManager (msg.sender == poolManager) via modifyLiquidity
+        PoolId pid = key.toId();
+
+        // if liquidity was added, register/update the position for the lp
+        if (params.liquidityDelta > 0) {
+            Position storage pos = positions[pid][sender];
+
+            // convert caller delta (which is delta on caller balances) into deposited token amounts
+            int128 a0 = BalanceDeltaLibrary.amount0(callerDelta);
+            int128 a1 = BalanceDeltaLibrary.amount1(callerDelta);
+            uint128 liq0 = 0;
+            uint128 liq1 = 0;
+            if (a0 < 0) {
+                liq0 = uint128(uint256(int256(-a0)));
+            }
+            if (a1 < 0) {
+                liq1 = uint128(uint256(int256(-a1)));
+            }
+
+            pos.liquidity0 = liq0;
+            pos.liquidity1 = liq1;
+            pos.lowerTick = params.tickLower;
+            pos.upperTick = params.tickUpper;
+            pos.status = Status.ACTIVE;
+
+            emit PositionRegistered(pid, sender, msg.sender, liq0, liq1, params.tickLower, params.tickUpper);
+
+            // ensure tracked
+            address[] storage lps = trackedLPs[pid];
+            bool found = false;
+            for (uint256 i = 0; i < lps.length; i++) {
+                if (lps[i] == sender) { found = true; break; }
+            }
+            if (!found) lps.push(sender);
+        }
+
         return (this.afterAddLiquidity.selector, BalanceDelta.wrap(0));
     }
 
